@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- FMAA-BUILD: 2026-09-23-04 phase2-complete -->
+<!-- FMAA-BUILD: 2026-11-30-01 weighted-group-exam -->
 <script>
-window.FMAA_BUILD='2026-09-23-04';try{console.log('[FMAA] build',window.FMAA_BUILD);}catch(e){}
+window.FMAA_BUILD='2026-11-30-01';try{console.log('[FMAA] build',window.FMAA_BUILD);}catch(e){}
 window.__installPrompt=null;
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();window.__installPrompt=e;if(window.__onInstallReady)window.__onInstallReady();});
 </script>
@@ -3972,14 +3972,27 @@ function updateTimeDropdown(prefix){
 // 3) within each unit, questions are picked at random up to that unit's quota
 // A shortfall in any unit (not enough questions to meet its quota) is carried forward and
 // topped up at the end from the remaining pool, so the exam still hits qCount when possible.
-function pickQuestionsBalanced(examUnits,qCount){
+// Splits qCount across the given sections in proportion to their exam weight (S[].weight),
+// rescaled to the selected sections. Largest-remainder rounding keeps the total exact;
+// ties follow the (already shuffled) order of secIds.
+function weightedSectionQuota(secIds,qCount){
+  const weightOf=sid=>(S.find(s=>s.id===sid)||{}).weight||0;
+  const totalW=secIds.reduce((a,sid)=>a+weightOf(sid),0)||1;
+  const parts=secIds.map(sid=>{const exact=qCount*weightOf(sid)/totalW;return{sid,n:Math.floor(exact),frac:exact-Math.floor(exact)};});
+  let left=qCount-parts.reduce((a,p)=>a+p.n,0);
+  parts.slice().sort((a,b)=>b.frac-a.frac).forEach(p=>{if(left>0){p.n++;left--;}});
+  const quota={};parts.forEach(p=>{quota[p.sid]=p.n;});
+  return quota;
+}
+function pickQuestionsBalanced(examUnits,qCount,opts){
   const secUnits={};
   S.forEach(sec=>{sec.lessons.forEach(l=>{if(!examUnits||examUnits.includes(l.id)){if(!secUnits[sec.id])secUnits[sec.id]=[];secUnits[sec.id].push(l.id);}});});
   const secIds=Object.keys(secUnits).map(Number);
   if(!secIds.length)return[];
   const shuffledSecIds=mockShuffle(secIds.slice());
   const base=Math.floor(qCount/shuffledSecIds.length),rem=qCount%shuffledSecIds.length;
-  const secQuota={};shuffledSecIds.forEach((sid,i)=>{secQuota[sid]=base+(i<rem?1:0);});
+  let secQuota={};shuffledSecIds.forEach((sid,i)=>{secQuota[sid]=base+(i<rem?1:0);});
+  if(opts&&opts.weighted)secQuota=weightedSectionQuota(shuffledSecIds,qCount);
   const pickedIds=new Set();let picked=[];let leftover=0;
   shuffledSecIds.forEach(sid=>{
     let quota=secQuota[sid]+leftover;leftover=0;
@@ -4016,20 +4029,23 @@ async function saveExam(){
   const endTs=endDate&&endTime?`${endDate}T${endTime}`:'';
   if(!startTs||!endTs){showToast('Set start and end date/time.','warning');return;}
   if(new Date(endTs)<=new Date(startTs)){showToast('End time must be after start time.','warning');return;}
-  // Pre-build fixed question pool at creation time — balanced evenly across
-  // selected sections, then evenly across each section's selected units.
+  // Pre-build fixed question pool at creation time — split across selected sections
+  // by exam weight, then evenly across each section's selected units.
   let _examQuestionIds=null;
+  let _examMix='';
   try{
     const examUnits=d.units&&d.units.length?d.units:null;
     const qCount=Number(d.questionCount);
     await Promise.all([1,2,3,4,5].map(i=>ensureQuizzes(i)));
-    const picked=pickQuestionsBalanced(examUnits,qCount);
+    const picked=pickQuestionsBalanced(examUnits,qCount,{weighted:true});
     _examQuestionIds=picked.map(q=>q.id||q.q.slice(0,32)).filter(Boolean);
+    _examMix=S.map((sec,i)=>({code:'ABCDE'[i],n:picked.filter(q=>q.sid===sec.id).length})).filter(x=>x.n).map(x=>x.code+' '+x.n).join(' · ');
+    console.log('[FMAA] group exam mix:',_examMix);
   }catch(e){console.warn('Could not pre-build question pool:',e);}
   try{
     const isDraft=!!document.getElementById('exam-draft-toggle')?.checked;
     await db.collection('fmaa-exams').add({groupCode:d.groupCode.trim().toUpperCase(),title:d.title.trim(),durationMins:Number(d.durationMins),questionCount:Number(d.questionCount),units:d.units&&d.units.length?d.units:null,sectionId:null,startAt:new Date(startTs).toISOString(),endAt:new Date(endTs).toISOString(),isDraft,createdAt:new Date().toISOString(),createdBy:STATE.user.uid,questionIds:_examQuestionIds||[]});
-    showToast(isDraft?'Exam saved as draft 📝':'Group exam created! 🎯','success');
+    showToast((isDraft?'Exam saved as draft 📝':'Group exam created! 🎯')+(_examMix?' — '+_examMix:''),'success');
     STATE.dashExamDraft={groupCode:'',title:'',durationMins:60,questionCount:20,sectionId:null,units:[]};
     STATE.dashLoaded=false;await loadDashboard();
   }catch(e){showToast('Error creating exam: '+e.message,'error');}
