@@ -251,7 +251,7 @@ function mockSubmitMCQ(autoSubmit){
   // Save group exam result to Firestore (includes full Q&A + timing so students and the instructor can review it any time)
   if(isGroup&&STATE.mockExam.groupExamId&&STATE.user&&db){
     const _st=loadStudent();
-    db.collection('fmaa-exam-results').add({
+    db.collection('fmaa-exam-results').doc(STATE.mockExam.groupExamId+'_'+STATE.user.uid).set({
       examId:STATE.mockExam.groupExamId,examTitle:STATE.mockExam.groupExamTitle||'Group Exam',
       groupCode:STATE.mockExam.groupExamGroupCode||'',
       uid:STATE.user.uid,studentName:_st?.name||'Student',studentId:_st?.studentId||'',
@@ -259,7 +259,8 @@ function mockSubmitMCQ(autoSubmit){
       questions:questionsSnapshot,answers:answersSnapshot,totalTimeMs,avgTimeMs,
       autoSubmitted:!!autoSubmit,
       submittedAt:new Date().toISOString()
-    }).catch(e=>console.warn('Group result save error:',e));
+    }).catch(e=>{console.warn('Group result save error:',e);logClientError('exam-save',e.message,e,'');showToast('Your result could not be saved. Tell your instructor.','error',8000);});
+    STATE.mySubmittedExams={...(STATE.mySubmittedExams||{}),[STATE.mockExam.groupExamId]:true};
     // This student is no longer "in progress" — clear the live-tracking doc the
     // instructor's Results tab reads (see startGroupExam / loadDashboard).
     db.collection('fmaa-exam-progress').doc(STATE.mockExam.groupExamId+'_'+STATE.user.uid).delete().catch(()=>{});

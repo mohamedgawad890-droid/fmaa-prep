@@ -454,9 +454,18 @@ async function loadGroupContent(){
     const now=new Date().toISOString();
     const exams=examSnap.docs.map(d=>({id:d.id,...d.data()})).filter(e=>!e.isDraft&&e.endAt>now).sort((a,b)=>a.endAt>b.endAt?1:-1);
     STATE.groupExam=exams.length?exams[0]:null;
+    STATE.mySubmittedExams=STATE.groupExam&&await hasSubmittedExam(STATE.groupExam.id)?{[STATE.groupExam.id]:true}:{};
     STATE.groupPlanLoaded=true;STATE.groupExamLoaded=true;
     if(STATE.tab==='study')render();
   }catch(e){console.warn('Group content load error:',e);}
+}
+// Query by uid so results saved by older builds (random ids) also count.
+async function hasSubmittedExam(examId){
+  if(!STATE.user||!db)return false;
+  try{
+    const snap=await db.collection('fmaa-exam-results').where('uid','==',STATE.user.uid).where('examId','==',examId).limit(1).get();
+    return !snap.empty;
+  }catch(e){console.warn('Submission check failed:',e);return false;}
 }
 async function startGroupExam(examId){
   if(!STATE.groupExam)return;
@@ -465,6 +474,11 @@ async function startGroupExam(examId){
   if(now<new Date(exam.startAt)){showToast('This exam has not started yet.','warning');return;}
   if(now>new Date(exam.endAt)){showToast('This exam window has closed.','warning');return;}
   STATE.mockExam.status='loading';render();
+  if(await hasSubmittedExam(examId)){
+    STATE.mySubmittedExams={[examId]:true};STATE.mockExam.status='idle';render();
+    showToast('You have already submitted this exam. Ask your instructor if you need a retake.','info',5000);
+    return;
+  }
   try{
     const examUnits=exam.units&&exam.units.length?exam.units:null;
     const sid=exam.sectionId;
@@ -613,6 +627,7 @@ function renderDashboard(){
     {id:'attendance',icon:'\u{1F4CB}',label:'Attendance',short:'Attend.'},
     {id:'teaching-log',icon:'\u{1F4D3}',label:'Actual Teaching',short:'Taught'},
     {id:'announcements',icon:'\u{1F4E2}',label:'Announcements',short:'Announce'},
+    {id:'errors',icon:'\u{1F41E}',label:'Errors',short:'Errors'},
   ];
   const tab=STATE.dashTab||'students';
   const students=STATE.dashStudents||[];
@@ -884,7 +899,7 @@ function renderDashboard(){
               ${timeToggleBtn?`<div style="margin-top:6px">${timeToggleBtn}</div>`:''}
               ${timesBreakdown}
             </div>
-            <div style="text-align:right;flex-shrink:0;font-size:11px;color:#888">${time}</div>
+            <div style="text-align:right;flex-shrink:0;font-size:11px;color:#888">${time}<div style="margin-top:6px"><button onclick="event.stopPropagation();allowExamRetake('${r.id}')" style="padding:3px 8px;border-radius:6px;border:.5px solid #d0d0d8;background:#fff;color:#555;font-size:10px;cursor:pointer;font-family:inherit;white-space:nowrap">Allow retake</button></div></div>
           </div>`;
         }).join('');
         const reviewBtn=examObj&&examObj.questionIds&&examObj.questionIds.length?`<button onclick="event.stopPropagation();openExamQuestionsReview('${ex.examId}')" style="padding:5px 10px;border-radius:6px;border:.5px solid #1A527640;background:#EBF5FB;color:#154360;font-size:11px;cursor:pointer;font-family:inherit">📋 Questions</button>`:'';
@@ -968,6 +983,8 @@ function renderDashboard(){
     bodyHTML=renderDashRequests();
   } else if(tab==='announcements'){
     bodyHTML=renderDashAnnouncements();
+  } else if(tab==='errors'){
+    bodyHTML=renderDashErrors();
   }
 
   // Badges: pending count on Requests tab

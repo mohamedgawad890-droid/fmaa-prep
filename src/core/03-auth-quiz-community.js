@@ -242,7 +242,7 @@ async function postReply(qId){
     STATE.draftReply='';await loadReplies(qId);const qIdx=STATE.communityQuestions.findIndex(q=>q.id===qId);if(qIdx>-1)STATE.communityQuestions[qIdx].replyCount=(STATE.communityQuestions[qIdx].replyCount||0)+1;
   }catch(e){showToast('Error posting reply.','error');if(btn){btn.disabled=false;btn.textContent='Post Reply';}}
 }
-async function upvoteQuestion(qId,e){e.stopPropagation();const uid=STATE.user.uid;const q=STATE.communityQuestions.find(q=>q.id===qId);if(!q)return;const upvotes=q.upvotes||[];const newUpvotes=upvotes.includes(uid)?upvotes.filter(u=>u!==uid):[...upvotes,uid];try{await db.collection('fmaa-questions').doc(qId).update({upvotes:newUpvotes});q.upvotes=newUpvotes;render();}catch(e){console.log('Upvote error:',e);}}
+async function upvoteQuestion(qId,e){e.stopPropagation();const uid=STATE.user.uid;const q=STATE.communityQuestions.find(q=>q.id===qId);if(!q)return;const upvotes=q.upvotes||[];const newUpvotes=upvotes.includes(uid)?upvotes.filter(u=>u!==uid):[...upvotes,uid];try{await db.collection('fmaa-questions').doc(qId).update({upvotes:firebase.firestore.FieldValue[upvotes.includes(uid)?'arrayRemove':'arrayUnion'](uid)});q.upvotes=newUpvotes;render();}catch(e){console.log('Upvote error:',e);}}
 async function deleteQuestion(qId,e){e.stopPropagation();const ok=await showModal({icon:'🗑️',title:'Delete Question?',body:'This will permanently remove the question and all replies.',type:'danger',confirmText:'Delete',cancelText:'Cancel'});if(!ok)return;try{const replies=await db.collection('fmaa-questions').doc(qId).collection('replies').get();const batch=db.batch();replies.docs.forEach(d=>batch.delete(d.ref));batch.delete(db.collection('fmaa-questions').doc(qId));await batch.commit();STATE.communityQuestions=STATE.communityQuestions.filter(q=>q.id!==qId);render();}catch(e){showToast('Error deleting question.','error');}}
 function openQuestion(q){STATE.questionDetail=q;STATE.tab='question-detail';STATE.questionReplies=[];render();loadReplies(q.id);}
 function openQuestionById(id){const q=STATE.communityQuestions.find(x=>x.id===id);if(q)openQuestion(q);}
@@ -258,10 +258,12 @@ async function replyVote(replyId,dir){
   if(dir==='up'){const i=upvotes.indexOf(uid);if(i>-1)upvotes.splice(i,1);else{upvotes.push(uid);const di=downvotes.indexOf(uid);if(di>-1)downvotes.splice(di,1);}}
   else{const i=downvotes.indexOf(uid);if(i>-1)downvotes.splice(i,1);else{downvotes.push(uid);const ui=upvotes.indexOf(uid);if(ui>-1)upvotes.splice(ui,1);}}
   // Optimistic update first
+  const FV=firebase.firestore.FieldValue;const voteChange={};
+  [['upvotes',upvotes],['downvotes',downvotes]].forEach(([k,next])=>{const had=(reply[k]||[]).includes(uid),has=next.includes(uid);if(had!==has)voteChange[k]=has?FV.arrayUnion(uid):FV.arrayRemove(uid);});
   const prevUp=[...(reply.upvotes||[])];const prevDown=[...(reply.downvotes||[])];
   reply.upvotes=upvotes;reply.downvotes=downvotes;render();
   try{
-    await db.collection('fmaa-questions').doc(qId).collection('replies').doc(replyId).set({upvotes,downvotes},{merge:true});
+    await db.collection('fmaa-questions').doc(qId).collection('replies').doc(replyId).update(voteChange);
   }catch(e){
     // Revert on failure
     reply.upvotes=prevUp;reply.downvotes=prevDown;render();

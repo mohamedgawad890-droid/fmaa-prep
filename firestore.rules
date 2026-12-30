@@ -12,6 +12,13 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
 
+    // A vote list may only change by adding or removing the caller's own uid.
+    function onlyMyVote(field) {
+      let before = resource.data.get(field, []).toSet();
+      let after = request.resource.data.get(field, []).toSet();
+      return before.difference(after).union(after.difference(before)).hasOnly([request.auth.uid]);
+    }
+
     // ── Student own-data collections ─────────────────────────────────────
     match /fmaa-progress/{uid} {
       allow read, write: if isAuth() && isOwn(uid);
@@ -22,8 +29,18 @@ service cloud.firestore {
     // fmaa-leaderboard, which is public-read by design and carries no PII
     // beyond name + country (already shown on the leaderboard).
     match /fmaa-students/{uid} {
+      // A student cannot approve themselves or move to another group.
+      function groupSafe() {
+        let d = request.resource.data;
+        let old = resource == null ? {} : resource.data;
+        return (d.get('groupCodeStatus','') != 'approved'
+                || old.get('groupCodeStatus','') == 'approved'
+                || (old.get('groupCodeStatus','') == '' && old.get('groupCode','') != ''))
+            && (d.get('groupCode','') == '' || d.get('groupCode','') == old.get('groupCode',''));
+      }
       allow read: if isAuth() && (isOwn(uid) || isInstructor());
-      allow write: if isAuth() && (isOwn(uid) || isInstructor());
+      allow create, update: if isAuth() && (isInstructor() || (isOwn(uid) && groupSafe()));
+      allow delete: if isAuth() && (isOwn(uid) || isInstructor());
     }
 
     match /fmaa-tracker/{uid} {
@@ -33,7 +50,13 @@ service cloud.firestore {
     // Public-read by design: name, country, studentId, lessons, accuracy.
     match /fmaa-leaderboard/{uid} {
       allow read: if isAuth();
-      allow write: if isAuth() && isOwn(uid);
+      // Range checks only: scores are still computed in the browser.
+      allow create, update: if isAuth() && isOwn(uid)
+        && request.resource.data.get('accuracy', 0) >= 0 && request.resource.data.get('accuracy', 0) <= 100
+        && request.resource.data.get('lessons', 0) >= 0 && request.resource.data.get('lessons', 0) <= 200
+        && request.resource.data.get('streak', 0) <= 3650
+        && request.resource.data.get('weekMinutes', 0) <= 10080;
+      allow delete: if isAuth() && isOwn(uid);
     }
 
     match /fmaa-notes/{uid}/lessons/{lid} {
@@ -82,15 +105,19 @@ service cloud.firestore {
     }
 
     // ── Exam results ────────────────────────────────────────────────────
-    // BATCH 2026-07-15-02 (#8): create-only for students — no edits after
-    // submit. Deterministic doc IDs (lectureId + uid) already enforce one
-    // record per student; this stops a resubmit from overwriting a score.
-    // Only the instructor can correct or remove a result.
+    // One per student per exam (id = examId_uid). Students cannot edit; the
+    // instructor deletes a result to allow a retake.
     match /fmaa-exam-results/{docId} {
       allow read: if isInstructor()
                   || (isAuth() && (resource == null || resource.data.uid == request.auth.uid));
       allow create: if isAuth()
-                    && request.resource.data.uid == request.auth.uid;
+                    && request.resource.data.uid == request.auth.uid
+                    && docId == request.resource.data.examId + '_' + request.auth.uid
+                    && request.resource.data.total > 0
+                    && request.resource.data.correct >= 0
+                    && request.resource.data.correct <= request.resource.data.total
+                    && request.resource.data.rawPct >= 0 && request.resource.data.rawPct <= 100
+                    && request.resource.data.pass == (request.resource.data.rawPct >= 70);
       allow update, delete: if isInstructor();
     }
 
@@ -130,6 +157,16 @@ service cloud.firestore {
       allow read, write: if isInstructor();
     }
 
+    // ── App error log: students write, only the instructor reads ─────────
+    match /fmaa-client-errors/{docId} {
+      allow create: if isAuth()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.keys().hasOnly(['kind','msg','stack','src','tab','ua','build','userId','createdAt'])
+        && request.resource.data.msg is string && request.resource.data.msg.size() <= 500
+        && request.resource.data.stack is string && request.resource.data.stack.size() <= 3000;
+      allow read, delete: if isInstructor();
+    }
+
     // ── Community Q&A ─────────────────────────────────────────────────────
     // BATCH 2026-07-15-02 (#2): update was `if isAuth()`, which let any
     // student rewrite or blank out anyone's question or reply. Now an update
@@ -142,7 +179,9 @@ service cloud.firestore {
       allow update: if isAuth() && (
                       isInstructor()
                       // Anyone may vote or bump the reply counter — nothing else.
-                      || changed().hasOnly(['upvotes', 'replyCount'])
+                      || (changed().hasOnly(['upvotes', 'replyCount'])
+                          && onlyMyVote('upvotes')
+                          && request.resource.data.get('replyCount', 0) - resource.data.get('replyCount', 0) in [0, 1])
                       // The author may edit their own title/body.
                       || (resource.data.authorId == request.auth.uid
                           && changed().hasOnly(['title', 'body', 'section', 'editedAt']))
@@ -158,7 +197,8 @@ service cloud.firestore {
         allow update: if isAuth() && (
                         isInstructor()
                         // Anyone may vote — nothing else.
-                        || changed().hasOnly(['upvotes', 'downvotes'])
+                        || (changed().hasOnly(['upvotes', 'downvotes'])
+                            && onlyMyVote('upvotes') && onlyMyVote('downvotes'))
                         // Only the QUESTION's author may award best answer.
                         // Deliberately excludes the reply's own author, so a
                         // student cannot mark their own reply as best.
