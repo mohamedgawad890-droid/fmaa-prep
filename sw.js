@@ -1,7 +1,8 @@
 // FMAA Prep — Service Worker
 // Caches the app shell for offline use and handles auto-updates.
 
-const CACHE_NAME = 'fmaa-prep-v5';
+const CACHE_PREFIX = 'fmaa-prep-';
+const CACHE_NAME = 'fmaa-prep-v6';
 
 // Files to cache on install (app shell)
 const PRECACHE_URLS = [
@@ -12,10 +13,16 @@ const PRECACHE_URLS = [
   './icon-192.png',
   './icon-512.png',
   './gawad-avatar.webp',
-  'https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js',
-  'https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js',
-  'https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js'
+  './dist/app.min.js',
+  './dist/app.min.css',
+  './vendor/firebase-9.23.0/firebase-app-compat.js',
+  './vendor/firebase-9.23.0/firebase-auth-compat.js',
+  './vendor/firebase-9.23.0/firebase-firestore-compat.js',
+  './vendor/firebase-9.23.0/firebase-app-check-compat.js'
 ];
+
+// Look up only in FMAA's own cache.
+const fromCache = request => caches.open(CACHE_NAME).then(c => c.match(request));
 
 // ── Install: pre-cache the app shell ─────────────────────────────────────────
 self.addEventListener('install', event => {
@@ -36,7 +43,8 @@ self.addEventListener('activate', event => {
     caches.keys().then(keys =>
       Promise.all(
         keys
-          .filter(key => key !== CACHE_NAME)
+          // Only remove FMAA caches: CMA shares this github.io origin.
+          .filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
           .map(key => caches.delete(key))
       )
     ).then(() => self.clients.claim())
@@ -54,6 +62,8 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const req = event.request;
   const url = new URL(req.url);
+
+  if (req.method !== 'GET') return;
 
   // Never intercept Firebase, Cloudinary, or Google APIs — always go to network
   if (
@@ -80,12 +90,14 @@ self.addEventListener('fetch', event => {
       // Pages' cache headers can't hand back a stale page.
       fetch(req, { cache: 'reload' })
         .then(response => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put('./index.html', clone));
+          if (response.ok && !url.pathname.endsWith('/install.html')) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put('./index.html', clone));
+          }
           return response;
         })
         .catch(() =>
-          caches.match(req).then(cached => cached || caches.match('./index.html'))
+          fromCache(req).then(cached => cached || fromCache('./index.html'))
         )
     );
     return;
@@ -100,14 +112,14 @@ self.addEventListener('fetch', event => {
           caches.open(CACHE_NAME).then(cache => cache.put(req, clone));
           return response;
         })
-        .catch(() => caches.match(req))
+        .catch(() => fromCache(req))
     );
     return;
   }
 
   // ── Everything else (app shell assets) → cache-first, fall back to network ──
   event.respondWith(
-    caches.match(req).then(cached => {
+    fromCache(req).then(cached => {
       if (cached) return cached;
       return fetch(req).then(response => {
         // Only cache successful same-origin responses

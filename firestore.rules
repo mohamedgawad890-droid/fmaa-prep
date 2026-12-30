@@ -1,0 +1,177 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ── Helpers ─────────────────────────────────────────────────────────────
+    function isAuth() { return request.auth != null; }
+    function isOwn(uid) { return request.auth.uid == uid; }
+    function isInstructor() {
+      return request.auth.uid == 'VxfphLMf9UZoWUDvTusVyXh3U1S2';
+    }
+    // Keys actually changed by this update.
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // ── Student own-data collections ─────────────────────────────────────
+    match /fmaa-progress/{uid} {
+      allow read, write: if isAuth() && isOwn(uid);
+    }
+
+    // BATCH 2026-07-15-02 (#3): read is now instructor-or-own. The studentId
+    // uniqueness lookup that previously needed an open read has moved to
+    // fmaa-leaderboard, which is public-read by design and carries no PII
+    // beyond name + country (already shown on the leaderboard).
+    match /fmaa-students/{uid} {
+      allow read: if isAuth() && (isOwn(uid) || isInstructor());
+      allow write: if isAuth() && (isOwn(uid) || isInstructor());
+    }
+
+    match /fmaa-tracker/{uid} {
+      allow read, write: if isAuth() && isOwn(uid);
+    }
+
+    // Public-read by design: name, country, studentId, lessons, accuracy.
+    match /fmaa-leaderboard/{uid} {
+      allow read: if isAuth();
+      allow write: if isAuth() && isOwn(uid);
+    }
+
+    match /fmaa-notes/{uid}/lessons/{lid} {
+      allow read, write: if isAuth() && isOwn(uid);
+    }
+    match /fmaa-mock-history/{uid}/attempts/{attemptId} {
+      allow read, write: if isAuth() && isOwn(uid);
+    }
+    match /fmaa-feedback/{uid} {
+      allow read: if isAuth() && (isOwn(uid) || isInstructor());
+      allow write: if isAuth() && isOwn(uid);
+    }
+
+    // ── Attendance: student creates + reads own, instructor reads all ────
+    match /fmaa-attendance/{docId} {
+      allow read: if isInstructor()
+                  || (isAuth() && (resource == null || resource.data.uid == request.auth.uid));
+      allow create: if isAuth()
+                    && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if isInstructor();
+    }
+
+    // ── Lecture feedback: student creates + reads own, instructor reads all ─
+    match /fmaa-lecture-feedback/{docId} {
+      allow read: if isInstructor()
+                  || (isAuth() && (resource == null || resource.data.uid == request.auth.uid));
+      allow create: if isAuth()
+                    && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if isInstructor();
+    }
+
+    // ── Lectures: instructor manages, students read ───────────────────────
+    match /fmaa-lectures/{docId} {
+      allow read: if isAuth();
+      allow create, update, delete: if isInstructor();
+    }
+
+    // ── Group Plans & Exams: instructor manages, students read ───────────
+    match /fmaa-plans/{docId} {
+      allow read: if isAuth();
+      allow create, update, delete: if isInstructor();
+    }
+    match /fmaa-exams/{docId} {
+      allow read: if isAuth();
+      allow create, update, delete: if isInstructor();
+    }
+
+    // ── Exam results ────────────────────────────────────────────────────
+    // BATCH 2026-07-15-02 (#8): create-only for students — no edits after
+    // submit. Deterministic doc IDs (lectureId + uid) already enforce one
+    // record per student; this stops a resubmit from overwriting a score.
+    // Only the instructor can correct or remove a result.
+    match /fmaa-exam-results/{docId} {
+      allow read: if isInstructor()
+                  || (isAuth() && (resource == null || resource.data.uid == request.auth.uid));
+      allow create: if isAuth()
+                    && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if isInstructor();
+    }
+
+    // ── Exam progress (live "student started" tracking) ──────────────────
+    // BATCH 2026-08-26-01: student creates/updates their own doc the instant
+    // they start a group exam (deterministic id examId_uid — one doc per
+    // student per exam, so a reload overwrites rather than duplicating) and
+    // deletes it themselves the instant they submit. Instructor reads all so
+    // the Results tab can show who's currently mid-exam.
+    match /fmaa-exam-progress/{docId} {
+      allow read: if isInstructor()
+                  || (isAuth() && (resource == null || resource.data.uid == request.auth.uid));
+      allow create, update: if isAuth() && request.resource.data.uid == request.auth.uid;
+      allow delete: if isAuth() && (resource.data.uid == request.auth.uid || isInstructor());
+    }
+
+    // ── Groups: instructor manages, students read for validation ─────────
+    match /fmaa-groups/{docId} {
+      allow read: if isAuth();
+      allow create, update, delete: if isInstructor();
+    }
+
+    // ── Actual Teaching Log: instructor manages, students read for QoD ───
+    match /fmaa-teaching-log/{docId} {
+      allow read: if isAuth();
+      allow create, update, delete: if isInstructor();
+    }
+
+    // ── Announcements: instructor manages, students read ──────────────────
+    match /fmaa-announcements/{docId} {
+      allow read: if isAuth();
+      allow create, update, delete: if isInstructor();
+    }
+
+    // ── Instructor private notes (doc id = student uid): instructor only ──
+    match /fmaa-instructor-notes/{uid} {
+      allow read, write: if isInstructor();
+    }
+
+    // ── Community Q&A ─────────────────────────────────────────────────────
+    // BATCH 2026-07-15-02 (#2): update was `if isAuth()`, which let any
+    // student rewrite or blank out anyone's question or reply. Now an update
+    // must be one of: the author editing their own text, a vote counter
+    // change, or the instructor.
+    match /fmaa-questions/{qId} {
+      allow read: if isAuth();
+      allow create: if isAuth()
+                    && request.resource.data.authorId == request.auth.uid;
+      allow update: if isAuth() && (
+                      isInstructor()
+                      // Anyone may vote or bump the reply counter — nothing else.
+                      || changed().hasOnly(['upvotes', 'replyCount'])
+                      // The author may edit their own title/body.
+                      || (resource.data.authorId == request.auth.uid
+                          && changed().hasOnly(['title', 'body', 'section', 'editedAt']))
+                    );
+      allow delete: if isAuth()
+                    && (resource.data.authorId == request.auth.uid
+                        || isInstructor());
+
+      match /replies/{replyId} {
+        allow read: if isAuth();
+        allow create: if isAuth()
+                      && request.resource.data.authorId == request.auth.uid;
+        allow update: if isAuth() && (
+                        isInstructor()
+                        // Anyone may vote — nothing else.
+                        || changed().hasOnly(['upvotes', 'downvotes'])
+                        // Only the QUESTION's author may award best answer.
+                        // Deliberately excludes the reply's own author, so a
+                        // student cannot mark their own reply as best.
+                        || (changed().hasOnly(['isBestAnswer'])
+                            && get(/databases/$(database)/documents/fmaa-questions/$(qId)).data.authorId == request.auth.uid)
+                        // The reply author may edit their own text.
+                        || (resource.data.authorId == request.auth.uid
+                            && changed().hasOnly(['body', 'editedAt']))
+                      );
+        allow delete: if isAuth()
+                      && (resource.data.authorId == request.auth.uid
+                          || isInstructor());
+      }
+    }
+  }
+}
