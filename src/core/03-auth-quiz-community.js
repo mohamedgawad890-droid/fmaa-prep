@@ -296,8 +296,10 @@ async function syncLeaderboard(){
 const SHEET_TOKEN='fmaa-7Qx2Lm9Rv4Kd8Wt3';
 async function sendToSheet(data){
   try{
+    const user=firebase.auth().currentUser;
+    const idToken=user?await user.getIdToken():'';
     const fd=new FormData();
-    fd.append('payload',JSON.stringify({...data,_rowHeight:80,token:SHEET_TOKEN}));
+    fd.append('payload',JSON.stringify({...data,token:SHEET_TOKEN,idToken}));
     await fetch('https://script.google.com/macros/s/AKfycbyE1RuXoTaxpo9n2L1OK8EvvA2_iX7OwkKqRkqxjHuSExYedn2lqthrSlAK0X7rTtxj/exec',{
       method:'POST',
       mode:'no-cors',

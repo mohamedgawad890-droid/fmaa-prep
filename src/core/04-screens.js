@@ -335,7 +335,7 @@ async function submitProfile(){
     try{await db.collection('fmaa-leaderboard').doc(STATE.user.uid).set({name,country:country||'',studentId},{merge:true});}
     catch(e){console.log('LB studentId claim error',e);}
   }
-  sendToSheet({name,mobile,email,country,level,goal,examdate,city,role,company,nextCert,studyHours,heardFrom,groupCode:alreadyApproved?groupCode:('PENDING: '+groupCode),whatsapp,university,gradYear,expYears,prevStudy,studentId,photo:photoUrl||'No Photo',app:'FMAA'});
+  sendToSheet({type:'profile',name,mobile,email,country,level,goal,examdate,city,role,company,nextCert,studyHours,heardFrom,groupCode:alreadyApproved?groupCode:(groupCode?'PENDING: '+groupCode:''),whatsapp,university,gradYear,expYears,prevStudy,studentId,photo:photoUrl||'No Photo',app:'FMAA'});
   render();
   if(groupCode&&!alreadyApproved){showModal({icon:'⏳',title:'Request submitted',body:'Your group code request is waiting for instructor approval. You\'ll get access to group content once approved.',type:'info',confirmText:'OK'});}
   else{showModal({icon:'🎓',title:'Welcome!',body:"You're all set! Let's get to work. — Gawad",type:'success',confirmText:'Let\'s Go 🚀'});}
@@ -355,7 +355,7 @@ function submitFeedback(){
   // All fields optional — submit whatever is filled
   saveFeedbackFull(fb);
   const st=loadStudent();
-  sendToSheet({name:st?.name||'',mobile:st?.mobile||'',email:st?.email||'',country:st?.country||'',level:st?.level||'',goal:st?.goal||'',examdate:st?.examdate||'',rating_explanation:fb.r1,rating_difficulty:fb.r2,rating_clarity:fb.r3,rating_ux:fb.r4,recommend:fb.recommend,source:fb.source,hardSection:fb.hardSection,contentWish:(fb.contentWish||[]).join(', '),comments:fb.comments,improvements:fb.improvements,photo:st?.photo||'',app:'FMAA'});
+  sendToSheet({type:'feedback',studentId:st?.studentId||'',name:st?.name||'',mobile:st?.mobile||'',email:st?.email||'',country:st?.country||'',level:st?.level||'',goal:st?.goal||'',examdate:st?.examdate||'',rating_explanation:fb.r1,rating_difficulty:fb.r2,rating_clarity:fb.r3,rating_ux:fb.r4,recommend:fb.recommend,source:fb.source,hardSection:fb.hardSection,contentWish:(fb.contentWish||[]).join(', '),comments:fb.comments,improvements:fb.improvements,photo:st?.photo||'',app:'FMAA'});
   showToast('Thank you for your feedback! 🎉','success');render();
 }
 
