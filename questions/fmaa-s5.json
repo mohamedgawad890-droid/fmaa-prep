@@ -216,7 +216,7 @@
       "a": 2,
       "e": "The IMA guidance on resolving ethical conflicts recommends following the organization's established escalation procedures first — typically reporting to the immediate supervisor, then to higher management, the audit committee, or the board if necessary.",
       "wrongWhy": {
-        "0": "Reporting directly to law enforcement is generally a last resort after internal channels have been exhausted, unless the misconduct involves illegal activity with imminent harm.",
+        "0": "Going straight to law enforcement skips the organization's own channels. Under the IMA Statement, outside disclosure requires authorization or a legal requirement.",
         "1": "Materiality does not excuse ethical violations. Falsifying records is a breach of integrity regardless of the amount.",
         "3": "Resignation may ultimately be appropriate if the issue is unresolvable, but it should not be the first step. Internal escalation comes first."
       }
@@ -350,28 +350,28 @@
         "Report it through the organization's internal channels, such as an ethics hotline or the audit committee."
       ],
       "a": 3,
-      "e": "Codes of conduct generally expect employees to use internal reporting channels first. External reporting is appropriate when internal channels are exhausted, compromised, or there is immediate risk of serious harm.",
+      "e": "Codes of conduct generally expect employees to use internal reporting channels first. Under the IMA Statement, confidential information is disclosed outside the organization only when authorized or legally required.",
       "wrongWhy": {
-        "0": "External disclosure is normally a last step, after internal channels have failed.",
+        "0": "The first step is the organization's own channels; going to the media is not a course the IMA Statement recommends.",
         "1": "Public confrontation is unprofessional and may compromise any investigation.",
         "2": "Suspected fraud should be reported regardless of amount; ignoring it is an ethical failure."
       }
     },
     {
       "id": "5-1-22",
-      "q": "When is external whistleblowing to a regulator generally considered justified?",
+      "q": "Under the IMA Statement of Ethical Professional Practice, when may a member disclose confidential information outside the organization?",
       "o": [
-        "When internal channels have been exhausted or are compromised, or there is an immediate risk of serious harm",
-        "Whenever an employee disagrees with a management decision",
-        "Only after the employee has resigned from the company",
-        "Only if the employee will receive a financial reward"
+        "When disclosure is authorized or legally required",
+        "Whenever the member disagrees with a management decision",
+        "As soon as the member believes internal channels are too slow",
+        "Only after the member has resigned from the organization"
       ],
       "a": 0,
-      "e": "External reporting is justified when internal routes have failed, are not trustworthy, or waiting would allow serious harm.",
+      "e": "The Confidentiality standard requires members to keep information confidential except when disclosure is authorized or legally required.",
       "wrongWhy": {
-        "1": "A business disagreement is not illegal or unethical conduct.",
-        "2": "Resignation is not a condition for reporting; many laws protect current employees who report in good faith.",
-        "3": "Ethical justification depends on the conduct, not on a reward."
+        "1": "A business disagreement does not permit disclosing confidential information.",
+        "2": "Slow internal handling does not by itself authorize outside disclosure.",
+        "3": "Resigning does not create permission to disclose confidential information."
       }
     },
     {
