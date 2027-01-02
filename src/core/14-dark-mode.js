@@ -16,8 +16,15 @@
   window.renderSubNav=function(items){
     var out=subNav.apply(this,arguments);
     if(items!==SUB_ME)return out;
-    return out.replace(/<\/div>$/,'<button type="button" class="sub-nav-btn" onclick="toggleTheme()" aria-pressed="'+isDark()+'">'+(isDark()?'☀️ Light':'🌙 Dark')+'</button></div>');
+    return out.replace(/<\/div>$/,'<button type="button" class="sub-nav-btn theme-sub" onclick="toggleTheme()" aria-pressed="'+isDark()+'">'+(isDark()?'☀️ Light':'🌙 Dark')+'</button></div>');
   };
+  // Phones: the tab row scrolls sideways and hides its last button, so the switch sits in the
+  // top bar instead. Desktop has no top bar and keeps the one in the tab row.
+  var place=document.createElement('style');
+  place.textContent='@media(max-width:899px){.theme-sub{display:none}}';
+  document.head.appendChild(place);
+  var bar=document.getElementById('mobile-brand');
+  if(bar)bar.insertAdjacentHTML('beforeend','<button type="button" onclick="toggleTheme()" aria-label="'+(isDark()?'Switch to light mode':'Switch to dark mode')+'" style="margin-left:auto;width:36px;height:36px;border-radius:10px;border:1px solid #d0d0d8;background:#fff;cursor:pointer;font-size:17px;flex-shrink:0">'+(isDark()?'☀️':'🌙')+'</button>');
   if(!isDark())return;
 
   var root=getComputedStyle(document.documentElement);
