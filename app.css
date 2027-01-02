@@ -362,3 +362,6 @@ body.nav-collapsed .nav-collapse-btn .nav-collapse-arrow{transform:rotate(180deg
 .mg-guide{margin-bottom:10px}
 .mg-guide ul{margin:6px 0 0;padding-inline-start:18px}
 .mg-guide li{margin-bottom:5px}
+
+/* ── Phone menu: bottom of the screen, tabs only (the brand header is for desktop) ── */
+@media(max-width:899px){.bottom-nav{order:2}.bottom-nav .desktop-brand,.bottom-nav .nav-collapse-btn{display:none!important}}
