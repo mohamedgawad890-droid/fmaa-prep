@@ -94,6 +94,18 @@ service cloud.firestore {
       allow create, update, delete: if isInstructor();
     }
 
+    // ── Group schedule: one document per group (id = group code, upper case) ─
+    // Only approved members of that group can read it; only the instructor writes.
+    match /fmaa-group-space/{code} {
+      function member() {
+        let s = get(/databases/$(database)/documents/fmaa-students/$(request.auth.uid)).data;
+        return s.get('groupCode','').trim().upper() == code
+          && !(s.get('groupCodeStatus','') in ['pending','rejected']);
+      }
+      allow read: if isAuth() && (isInstructor() || member());
+      allow create, update, delete: if isAuth() && isInstructor();
+    }
+
     // ── Group Plans & Exams: instructor manages, students read ───────────
     match /fmaa-plans/{docId} {
       allow read: if isAuth();

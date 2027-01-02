@@ -78,7 +78,8 @@
       var res=await Promise.all([
         db.collection('fmaa-plans').where('groupCode','==',code).get(),
         db.collection('fmaa-teaching-log').where('groupCode','==',code).get(),
-        db.collection('fmaa-exams').where('groupCode','==',code).get()
+        db.collection('fmaa-exams').where('groupCode','==',code).get(),
+        gsFetchRows(code)
       ]);
       var now=new Date().toISOString();
       var plans=res[0].docs.map(function(d){return Object.assign({id:d.id},d.data());}).filter(function(p){return !p.isDraft;})
@@ -88,7 +89,7 @@
         .sort(function(a,b){return String(b.date).localeCompare(String(a.date));});
       var exam=res[2].docs.map(function(d){return d.data();}).filter(function(x){return !x.isDraft&&x.endAt>now;})
         .sort(function(a,b){return a.endAt>b.endAt?1:-1;})[0]||null;
-      e.data={plans:plans,log:log,exam:exam?{title:exam.title||'Group exam',startAt:exam.startAt||'',endAt:exam.endAt||''}:null};
+      e.data={plans:plans,log:log,rows:res[3],exam:exam?{title:exam.title||'Group exam',startAt:exam.startAt||'',endAt:exam.endAt||''}:null};
       e.stale=false;
       if(!isInstructor())writeCache(code,e.data);
     }catch(err){
@@ -152,9 +153,24 @@
       '<span class="mg-when" dir="ltr">'+(live?'Ends ':'Starts ')+esc(fmt(live?end:start))+'</span>'+
       '<button type="button" class="mg-go" style="margin-top:10px;background:#fff;color:var(--brand)" onclick="mgGo(\'study\')">افتح صفحة الدراسة</button></div>';
   }
+  // The saved group schedule (see 15-group-schedule.js).
+  function lectureHTML(r,badge){
+    var done=r.status==='done';
+    return '<div class="card mg-row"><div class="mg-row-head"><b dir="auto">'+esc(r.title||('محاضرة '+r.number))+'</b>'+(badge||'')+'</div>'+
+      '<span class="mg-when" dir="ltr">'+esc(gsWhen(r))+'</span>'+unitsHTML(done?r.actualUnitIds:r.plannedUnitIds)+
+      (r.note?'<div class="mg-note" dir="auto">'+esc(r.note)+'</div>':'')+'</div>';
+  }
+  function scheduleHTML(rows){
+    var next=gsNext(rows),sorted=gsSort(rows);
+    var out='<div class="mg-title">المحاضرة القادمة</div>'+(next?lectureHTML(next,'<span class="mg-badge plan">القادمة</span>'):'<div class="card mg-empty">لا توجد محاضرة قادمة محددة بعد.</div>');
+    out+='<div class="mg-title">جدول المحاضرات</div>';
+    out+=sorted.length?sorted.map(function(r){return lectureHTML(r,r.status==='done'?'<span class="mg-badge done">✓ تم الشرح</span>':'');}).join(''):'<div class="card mg-empty">لم تُضَف محاضرات بعد.</div>';
+    return out;
+  }
   function bodyHTML(d){
     var out='';
     if(d.exam)out+=examCardHTML(d.exam);
+    if(d.rows)return out+scheduleHTML(d.rows);
     if(d.plans.length){
       out+='<div class="mg-title">خطة المجموعة</div>'+planCardHTML(d.plans[0],true);
       if(d.plans.length>1)out+='<details class="mg-past"><summary>الخطط السابقة ('+(d.plans.length-1)+')</summary>'+d.plans.slice(1).map(function(p){return planCardHTML(p,false);}).join('')+'</details>';

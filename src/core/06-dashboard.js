@@ -444,13 +444,19 @@ async function loadGroupContent(){
   }
   const gc=st.groupCode.toUpperCase();
   try{
-    const [planSnap,examSnap]=await Promise.all([
+    const [planSnap,examSnap,schedule]=await Promise.all([
       db.collection('fmaa-plans').where('groupCode','==',gc).get(),
-      db.collection('fmaa-exams').where('groupCode','==',gc).get()
+      db.collection('fmaa-exams').where('groupCode','==',gc).get(),
+      gsFetchRows(gc)
     ]);
     // Sort client-side to avoid composite index requirement + skip drafts
     const plans=planSnap.docs.map(d=>({id:d.id,...d.data()})).filter(p=>!p.isDraft).sort((a,b)=>b.createdAt>a.createdAt?1:-1);
     STATE.groupPlan=plans.length?plans[0]:null;
+    // A saved schedule replaces the old weekly plan.
+    if(schedule){
+      const next=gsNext(schedule);
+      STATE.groupPlan=next?{title:'Next lecture: '+gsWhen(next),weekLabel:next.title,note:[next.title,next.note].filter(Boolean).join(' · '),units:next.plannedUnitIds||[]}:null;
+    }
     const now=new Date().toISOString();
     const exams=examSnap.docs.map(d=>({id:d.id,...d.data()})).filter(e=>!e.isDraft&&e.endAt>now).sort((a,b)=>a.endAt>b.endAt?1:-1);
     STATE.groupExam=exams.length?exams[0]:null;
@@ -620,12 +626,11 @@ function renderDashboard(){
     {id:'activity',icon:'\u23F1\uFE0F',label:'Activity',short:'Activity'},
     {id:'leaderboard',icon:'\u{1F3C6}',label:'Leaderboard',short:'Leaders'},
     {id:'results',icon:'\u{1F4CA}',label:'Exam Results',short:'Results'},
-    {id:'plan',icon:'\u{1F4C5}',label:'Weekly Plan',short:'Plan'},
+    {id:'schedule',icon:'\u{1F4C5}',label:'Schedule',short:'Schedule'},
     {id:'exam',icon:'\u{1F3AF}',label:'Group Exam',short:'Exam'},
     {id:'lectures',icon:'\u{1F4DD}',label:'Lectures',short:'Lectures'},
     {id:'groups',icon:'\u{1F465}',label:'Groups',short:'Groups'},
     {id:'attendance',icon:'\u{1F4CB}',label:'Attendance',short:'Attend.'},
-    {id:'teaching-log',icon:'\u{1F4D3}',label:'Actual Teaching',short:'Taught'},
     {id:'announcements',icon:'\u{1F4E2}',label:'Announcements',short:'Announce'},
     {id:'errors',icon:'\u{1F41E}',label:'Errors',short:'Errors'},
   ];
@@ -977,7 +982,7 @@ function renderDashboard(){
     bodyHTML=renderDashLectures(students,groups);
   } else if(tab==='groups'){
     bodyHTML=renderDashGroups();
-  } else if(tab==='teaching-log'){bodyHTML=renderDashActualTeaching();}else if(tab==='attendance'){
+  } else if(tab==='schedule'){bodyHTML=renderDashSchedule();}else if(tab==='teaching-log'){bodyHTML=renderDashActualTeaching();}else if(tab==='attendance'){
     bodyHTML=renderDashAttendanceRegister(students,groups);
   } else if(tab==='requests'){
     bodyHTML=renderDashRequests();
