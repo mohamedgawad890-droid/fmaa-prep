@@ -59,19 +59,19 @@
   };
 
   // Lesson page, lesson quiz and Quiz Mode: add the button to the header.
+  function decorate(){
+    var type=null,id=null;
+    if(STATE.tab==='study'&&STATE.lessonId){type='l';id=STATE.lessonId;}
+    else if(STATE.tab==='quiz-session'&&STATE.quizState){type='q';id=STATE.quizState.questions[STATE.quizState.idx].id;}
+    else if(STATE.tab==='quiz-mode'&&STATE.quizMode&&STATE.quizMode.active&&!STATE.quizMode.done){type='q';id=STATE.quizMode.questions[STATE.quizMode.idx].id;}
+    var head=type&&id&&document.querySelector('#content-area .bh');
+    if(head&&!head.querySelector('.bm-btn'))head.insertAdjacentHTML('beforeend',button(type,id));
+  }
   var draw=window.render;
-  window.render=function(){
-    var r=draw.apply(this,arguments);
-    safe(function(){
-      var type=null,id=null;
-      if(STATE.tab==='study'&&STATE.lessonId){type='l';id=STATE.lessonId;}
-      else if(STATE.tab==='quiz-session'&&STATE.quizState){type='q';id=STATE.quizState.questions[STATE.quizState.idx].id;}
-      else if(STATE.tab==='quiz-mode'&&STATE.quizMode&&STATE.quizMode.active&&!STATE.quizMode.done){type='q';id=STATE.quizMode.questions[STATE.quizMode.idx].id;}
-      var head=type&&id&&document.querySelector('#content-area .bh');
-      if(head&&!head.querySelector('.bm-btn'))head.insertAdjacentHTML('beforeend',button(type,id));
-    });
-    return r;
-  };
+  window.render=function(){var r=draw.apply(this,arguments);safe(decorate);return r;};
+  // Opening a lesson writes the page without render(), so hook the lesson view itself.
+  var study=window.renderStudy;
+  window.renderStudy=function(){var out=study.apply(this,arguments);setTimeout(function(){safe(decorate);},0);return out;};
   // Answer review after a quiz or exam (never shown during a timed exam).
   var review=window.renderQuestionReview;
   window.renderQuestionReview=function(questions){
